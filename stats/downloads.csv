@@ -60,3 +60,8 @@ date,source,total,recent,recent_window
 2026-11-30,pypi,625,625,30d
 2026-11-30,crates-io,66,66,90d
 2026-11-30,github-releases,15,,
+2026-12-02,pypi,653,17,1d
+2026-12-02,pypi,653,75,7d
+2026-12-02,pypi,653,653,30d
+2026-12-02,crates-io,68,68,90d
+2026-12-02,github-releases,15,,
