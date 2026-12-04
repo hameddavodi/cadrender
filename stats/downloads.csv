@@ -70,3 +70,5 @@ date,source,total,recent,recent_window
 2026-12-03,pypi,678,678,30d
 2026-12-03,crates-io,75,75,90d
 2026-12-03,github-releases,15,,
+2026-12-04,crates-io,75,75,90d
+2026-12-04,github-releases,20,,
