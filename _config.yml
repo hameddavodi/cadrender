@@ -7,3 +7,8 @@ plugins:
   - jekyll-seo-tag
 exclude: [crates, target, stats, Cargo.toml, Cargo.lock, rust-toolchain.toml]
 include: [llms.txt]
+defaults:
+  - scope:
+      path: google3a660feb550089da.html
+    values:
+      sitemap: false
