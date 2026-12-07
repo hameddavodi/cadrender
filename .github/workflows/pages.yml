@@ -1,0 +1,102 @@
+# Builds the website (README, docs, skills) with Jekyll, deploys it to GitHub Pages, then sends its pages to IndexNow (Bing and others) and its sitemap to Google Search Console with a keyless login.
+# It runs only when a site file changes, so the daily stats commits never ping search engines.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "skills/**"
+      - "llms.txt"
+      - "_config.yml"
+      - "google3a660feb550089da.html"
+      - "72c378e4b91a682587f628e38cb33aaa.txt"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://hameddavodi.github.io/cadrender/
+  INDEXNOW_KEY: 72c378e4b91a682587f628e38cb33aaa
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  notify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    environment:
+      name: search-console
+    steps:
+      - name: Send the site pages to IndexNow (Bing and others)
+        run: |
+          curl -fsS --max-time 30 "${SITE_URL}sitemap.xml" \
+            | grep -o '<loc>[^<]*</loc>' | sed 's/<[^>]*>//g' > urls.txt
+          jq -n --rawfile urls urls.txt --arg key "$INDEXNOW_KEY" \
+            --arg loc "${SITE_URL}${INDEXNOW_KEY}.txt" \
+            '{host: "hameddavodi.github.io", key: $key, keyLocation: $loc,
+              urlList: ($urls | split("\n") | map(select(. != "")))}' > body.json
+          for attempt in 1 2 3 4 5; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X POST \
+              -H 'Content-Type: application/json; charset=utf-8' --data @body.json \
+              https://api.indexnow.org/indexnow)
+            case "$code" in
+              200|202) echo "IndexNow accepted $(wc -l < urls.txt) URLs (HTTP $code)"; exit 0 ;;
+              403|429) echo "IndexNow not ready (HTTP $code, attempt $attempt)"; sleep $((30 * attempt)) ;;
+              *) echo "IndexNow refused the URLs: HTTP $code"; exit 1 ;;
+            esac
+          done
+          exit 1
+      - name: Log in to Google without a stored key
+        id: google
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCP_SERVICE_ACCOUNT != ''
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters
+          access_token_lifetime: 300s
+          create_credentials_file: false
+      - name: Submit the sitemap to Google Search Console
+        if: steps.google.outcome == 'success'
+        env:
+          GOOGLE_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          site=$(jq -rn --arg s "$SITE_URL" '$s | @uri')
+          sitemap=$(jq -rn --arg s "${SITE_URL}sitemap.xml" '$s | @uri')
+          curl -fsS --max-time 30 -X PUT -H "Authorization: Bearer $GOOGLE_TOKEN" \
+            -H "Content-Length: 0" \
+            "https://www.googleapis.com/webmasters/v3/sites/${site}/sitemaps/${sitemap}"
+          echo "Sitemap submitted to Google Search Console"
